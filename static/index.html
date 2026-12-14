@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local AI monitor</title>
+<style>
+:root{--bg:#111214;--card:#1a1b1e;--tile:#222326;--line:#2c2d31;--grid:#2a2b2f;--axis:#45464b;
+--t1:#ececec;--t2:#9c9c9c;--t3:#707070;--blue:#338ced;--orange:#e76624;--aqua:#00a888;--yellow:#d28e05;
+--violet:#9887ef;--ok:#0aac23;--warn:#fbb315;--hot:#dc3c3d;--r:10px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--t1);
+font-family:"Inter","Noto Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:clamp(12px,0.78vw,17px)}
+body{padding:1.1em 1.3em;display:flex;flex-direction:column;gap:0.9em;min-height:100vh}
+header{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:1.45em;font-weight:500;margin:0}
+.muted{color:var(--t2)} .dim{color:var(--t3)}
+.pill{font-size:0.85em;padding:0.2em 0.7em;border-radius:999px;background:var(--tile);color:var(--t2);margin-left:0.5em;white-space:nowrap}
+.pill.ok{color:#5fd47a;background:rgba(10,172,35,.14)} .pill.bad{color:#ff7a7a;background:rgba(220,60,61,.16)}
+.pill.warnp{color:#ffcc55;background:rgba(251,179,21,.14)}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:0.9em;min-height:0}
+.col{display:flex;flex-direction:column;gap:0.9em;min-height:0}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0.7em}
+.tile{background:var(--tile);border-radius:var(--r);padding:0.75em 0.95em;min-width:0}
+.tile .lbl{font-size:0.86em;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .val{font-size:2em;font-weight:500;line-height:1.25;white-space:nowrap}
+.tile .val small{font-size:0.5em;color:var(--t2);font-weight:400}
+.tile .sub{font-size:0.82em;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{height:5px;background:var(--line);border-radius:3px;margin-top:0.45em;overflow:hidden}
+.bar>i{display:block;height:100%;width:0;background:var(--blue);border-radius:3px;transition:width .4s}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0.8em 1em;min-width:0;min-height:0}
+.card h2{font-size:1em;font-weight:500;margin:0 0 0.55em;display:flex;justify-content:space-between;align-items:baseline}
+.card h2 span{font-weight:400;font-size:0.85em;color:var(--t2)}
+.charts{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:0.9em;min-height:0}
+.chart{display:flex;flex-direction:column;min-height:13em}
+.chart canvas{flex:1;width:100%;min-height:0;display:block}
+.legend{display:flex;gap:1.1em;flex-wrap:wrap;font-size:0.82em;color:var(--t2);margin-bottom:0.35em}
+.legend b{display:inline-block;width:0.75em;height:0.75em;border-radius:2px;margin-right:0.35em;vertical-align:-0.05em}
+.temps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0.6em}
+.temp{background:var(--tile);border-radius:var(--r);padding:0.55em 0.75em;border-left:0}
+.temp .val{font-size:1.6em}
+.st{font-size:0.8em;display:flex;justify-content:space-between;gap:0.4em}
+.st .s-ok{color:#5fd47a}.st .s-warn{color:#ffcc55}.st .s-hot{color:#ff7a7a}
+table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:0.9em}
+th{font-weight:400;color:var(--t2);text-align:left;padding:0.3em 0.35em;border-bottom:1px solid var(--line)}
+td{padding:0.32em 0.35em;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+td.r,th.r{text-align:right}
+.models .row{display:flex;justify-content:space-between;gap:0.8em;padding:0.35em 0;border-bottom:1px solid var(--line);font-size:0.92em}
+.models .row:last-child{border-bottom:0}
+.threads{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px;height:4.2em;align-items:end}
+.threads div{background:var(--line);border-radius:2px;height:100%;position:relative;overflow:hidden}
+.threads div i{position:absolute;left:0;right:0;bottom:0;background:var(--orange);transition:height .4s}
+.threads-lbl{display:flex;justify-content:space-between;font-size:0.75em;color:var(--t3);margin-top:0.25em}
+.empty{color:var(--t3);font-size:0.9em;padding:0.4em 0}
+#banner{display:none;background:rgba(220,60,61,.16);color:#ff9a9a;border-radius:8px;padding:0.5em 0.9em}
+.grow{flex:1;overflow:hidden}
+.spin{display:inline-block;width:0.6em;height:0.6em;border-radius:50%;background:var(--blue);margin-right:0.4em;animation:p 1s infinite}
+@keyframes p{50%{opacity:.25}}
+button{font:inherit;font-size:0.88em;color:var(--t1);background:var(--tile);border:1px solid #3a3b40;border-radius:8px;padding:0.3em 0.85em;cursor:pointer;margin-left:0.4em}
+button:hover{background:#2c2d31}button:active{transform:scale(.98)}button:disabled{opacity:.5;cursor:wait}
+button.sm{font-size:0.78em;padding:0.1em 0.6em;margin-left:0.6em}
+button.warnb{border-color:rgba(251,179,21,.45);color:#ffcc55}
+#toast{position:fixed;right:1.3em;bottom:1.1em;background:#26272b;border:1px solid #3a3b40;border-radius:10px;padding:0.6em 1em;font-size:0.95em;display:none;max-width:40em}
+.crow{padding:0.4em 0;border-bottom:1px solid var(--line)}
+.crow:last-child{border-bottom:0}
+.ctop,.cbot{display:flex;justify-content:space-between;gap:0.8em;font-size:0.88em}
+.ctop .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}
+.ctop .meta,.cbot{color:var(--t2);white-space:nowrap}
+.cbar{height:0.5em;background:var(--line);border-radius:4px;overflow:hidden;margin:0.3em 0}
+.cbar i{display:block;height:100%;border-radius:4px}
+.c-ok{color:#5fd47a}.c-mid{color:#ffcc55}.c-high{color:#ff9a5a}.c-bad{color:#ff7a7a}
+.vram{margin-top:0.6em;border-top:1px solid var(--line);padding-top:0.6em}
+.vhead{display:flex;justify-content:space-between;font-size:0.86em;color:var(--t2);margin-bottom:0.4em}
+.vbar{display:flex;height:1.1em;border-radius:6px;overflow:hidden;background:var(--line);gap:2px}
+.vbar i{display:block;height:100%;min-width:3px}
+.vrow{display:grid;grid-template-columns:0.8em minmax(0,1fr) 6.2em 5.2em 3.4em;gap:0.6em;align-items:center;font-size:0.9em;padding:0.28em 0;border-bottom:1px solid var(--line)}
+.vrow:last-child{border-bottom:0}
+.vrow .sw{width:0.8em;height:0.8em;border-radius:2px}
+.vrow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vrow .cat{font-size:0.82em;color:var(--t2);text-align:left}
+.vrow .num{text-align:right;color:var(--t1)}
+.vrow .pc{text-align:right;color:var(--t2)}
+@media (max-width:1400px){main{grid-template-columns:1fr}.charts{grid-template-rows:auto}}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;align-items:baseline;gap:0.8em">
+    <h1>Local AI monitor</h1><span class="muted" id="host">-</span>
+  </div>
+  <div style="display:flex;align-items:center">
+    <button id="btnFree" title="Unload every model from VRAM now. Ollama keeps running and reloads on the next request.">Free VRAM</button>
+    <button id="btnPause" class="warnb" title="Stop or start the Ollama service">Pause AI</button>
+    <span style="width:0.8em"></span>
+    <span class="pill bad" id="trunc" style="display:none"></span>
+    <span class="pill" id="ollama">Ollama ?</span>
+    <span class="pill" id="proxy">proxy ?</span>
+    <span class="pill" id="clock">--:--:--</span>
+  </div>
+</header>
+<div id="banner">Connection to the monitor service lost. Retrying...</div>
+
+<main>
+<section class="col">
+  <div class="kpis">
+    <div class="tile"><div class="lbl" id="gpuname">GPU load</div><div class="val" id="k_gpu">-</div><div class="bar"><i id="b_gpu"></i></div></div>
+    <div class="tile"><div class="lbl">VRAM</div><div class="val"><span id="k_vram">-</span><small id="k_vramt"></small></div><div class="bar"><i id="b_vram"></i></div></div>
+    <div class="tile"><div class="lbl">GPU power</div><div class="val"><span id="k_gpw">-</span><small id="k_gpl"></small></div><div class="sub" id="k_gpusub">-</div></div>
+    <div class="tile"><div class="lbl">Total power (GPU + CPU)</div><div class="val"><span id="k_tot">-</span><small> W</small></div><div class="sub">CPU package <span id="k_cpw">-</span> W</div></div>
+    <div class="tile"><div class="lbl" id="cpulbl">CPU</div><div class="val" id="k_cpu">-</div><div class="sub" id="k_cpusub">-</div></div>
+    <div class="tile"><div class="lbl">RAM</div><div class="val"><span id="k_ram">-</span><small id="k_ramt"></small></div><div class="sub" id="k_swap">-</div></div>
+    <div class="tile"><div class="lbl">Generation</div><div class="val"><span id="k_tg">-</span><small> tok/s</small></div><div class="sub" id="k_tgsub">last request</div></div>
+    <div class="tile"><div class="lbl">Prompt processing</div><div class="val"><span id="k_pp">-</span><small> tok/s</small></div><div class="sub" id="k_ppsub">-</div></div>
+  </div>
+  <div class="charts">
+    <div class="card chart"><h2>Load<span>last 15 min</span></h2>
+      <div class="legend"><span><b style="background:var(--blue)"></b>GPU %</span><span><b style="background:var(--orange)"></b>CPU % (dashed)</span></div><canvas id="c_load"></canvas></div>
+    <div class="card chart"><h2>Power<span>watts</span></h2>
+      <div class="legend"><span><b style="background:var(--blue)"></b>GPU</span><span><b style="background:var(--orange)"></b>CPU package (dashed)</span></div><canvas id="c_pow"></canvas></div>
+    <div class="card chart"><h2>Memory<span>GB</span></h2>
+      <div class="legend"><span><b style="background:var(--violet)"></b>VRAM used</span><span><b style="background:var(--aqua)"></b>RAM used (dashed)</span></div><canvas id="c_mem"></canvas></div>
+    <div class="card chart"><h2>Temperatures<span>°C</span></h2>
+      <div class="legend"><span><b style="background:var(--blue)"></b>GPU core</span><span><b style="background:var(--orange)"></b>CPU package (dashed)</span><span><b style="background:var(--aqua)"></b>NVMe (dotted)</span><span><b style="background:var(--yellow)"></b>RAM (dash-dot)</span></div><canvas id="c_temp"></canvas></div>
+  </div>
+  <div class="card"><h2>Recent requests<span>through the proxy</span></h2>
+    <table><thead><tr><th style="width:12%">Time</th><th style="width:17%">Client</th><th style="width:22%">Model</th>
+    <th class="r" style="width:9%">In</th><th class="r" style="width:8%">Out</th><th class="r" style="width:10%">tok/s</th><th class="r" style="width:9%">TTFT</th><th class="r" style="width:13%">Ctx</th></tr></thead>
+    <tbody id="reqs"></tbody></table></div>
+</section>
+
+<section class="col">
+  <div class="card"><h2>Temperatures<span>status · max since start</span></h2><div class="temps" id="temps"></div></div>
+  <div class="card"><h2>CPU threads<span id="freq">-</span></h2>
+    <div class="threads" id="threads"></div><div class="threads-lbl"><span>P-cores (0-15)</span><span>E-cores (16-23)</span></div></div>
+  <div class="card models"><h2>AI models and VRAM<span id="ollver"></span></h2><div id="models"></div>
+    <div class="vram"><div class="vhead"><span>Who is using VRAM</span><span id="vsum"></span></div>
+      <div class="vbar" id="vbar"></div><div id="vlist" style="margin-top:0.45em"></div></div></div>
+  <div class="card"><h2>Context<span>per conversation · prompt + answer vs window</span></h2><div id="convs"></div></div>
+  <div class="card"><h2>Active now<span id="activeCount"></span></h2><div id="active"></div></div>
+
+</section>
+</main>
+
+<div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id);
+const GB=b=>b==null?null:b/1073741824;
+const fx=(v,d=0)=>v==null||isNaN(v)?'-':Number(v).toFixed(d);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const HIST=900;
+const hist=[];
+const css=getComputedStyle(document.documentElement);
+const C=k=>css.getPropertyValue(k).trim();
+
+function drawChart(canvas,series,opt){
+  const dpr=window.devicePixelRatio||1,w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
+  const g=canvas.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const fs=Math.max(11,Math.round(parseFloat(getComputedStyle(document.body).fontSize)*0.78));
+  g.font=fs+'px system-ui,sans-serif';
+  let lo=opt.min,hi=opt.max;
+  if(hi==null){hi=0;series.forEach(s=>s.data.forEach(v=>{if(v!=null&&v>hi)hi=v}));hi=hi<=0?1:hi*1.1}
+  if(lo==null){lo=Infinity;series.forEach(s=>s.data.forEach(v=>{if(v!=null&&v<lo)lo=v}));lo=lo===Infinity?0:Math.max(0,lo-3)}
+  const step=[1,2,5,10,20,25,50,100,200,250,500,1000].find(st=>(hi-lo)/st<=5)||1000;
+  if(opt.min==null)lo=Math.floor(lo/step)*step;
+  if(opt.max==null)hi=Math.ceil(hi/step)*step;
+  if(hi<=lo)hi=lo+step;
+  const L=fs*3.2,R=fs*3.6,T=fs*0.6,B=fs*1.6,pw=w-L-R,ph=h-T-B;
+  const y=v=>T+ph-(v-lo)/(hi-lo)*ph, x=i=>L+i/(HIST-1)*pw;
+  g.strokeStyle=C('--grid');g.lineWidth=1;g.fillStyle=C('--t2');g.textAlign='right';g.textBaseline='middle';
+  for(let v=Math.ceil(lo/step)*step;v<=hi+1e-9;v+=step){const yy=Math.round(y(v))+0.5;g.beginPath();g.moveTo(L,yy);g.lineTo(L+pw,yy);g.stroke();g.fillText(fx(v,step<1?1:0)+(opt.unit||''),L-6,yy)}
+  g.textAlign='center';g.textBaseline='top';
+  [['-15m',0],['-10m',300],['-5m',600],['now',HIST-1]].forEach(([t,i])=>g.fillText(t,x(i),T+ph+4));
+  if(opt.ref!=null){g.save();g.setLineDash([6,4]);g.strokeStyle=C('--t2');g.lineWidth=1.5;const yy=y(opt.ref);g.beginPath();g.moveTo(L,yy);g.lineTo(L+pw,yy);g.stroke();g.restore();
+    g.textAlign='left';g.textBaseline='bottom';g.fillText(opt.refLabel||'',L+4,yy-2)}
+  const off=HIST-series[0].data.length;
+  series.forEach(s=>{
+    g.save();g.strokeStyle=C(s.color);g.lineWidth=2;g.lineJoin='round';g.lineCap='round';g.setLineDash(s.dash||[]);
+    g.beginPath();let pen=false,last=null,lastI=0;
+    s.data.forEach((v,i)=>{if(v==null){pen=false;return}const xx=x(i+off),yy=y(Math.min(Math.max(v,lo),hi));
+      if(!pen){g.moveTo(xx,yy);pen=true}else g.lineTo(xx,yy);last=v;lastI=i});
+    g.stroke();
+    if(s.fill){g.setLineDash([]);g.lineTo(x(lastI+off),T+ph);g.lineTo(x(off),T+ph);g.closePath();g.globalAlpha=0.1;g.fillStyle=C(s.color);g.fill();g.globalAlpha=1}
+    g.restore();
+    if(last!=null){g.fillStyle=C('--t1');g.textAlign='left';g.textBaseline='middle';g.fillText(fx(last,s.dec||0)+(opt.unit||''),L+pw+6,y(Math.min(Math.max(last,lo),hi)))}
+  });
+}
+const col=k=>hist.map(s=>s[k]);
+function redraw(){
+  if(!hist.length)return;
+  drawChart($('c_load'),[{data:col('gpu_util'),color:'--blue',fill:true},{data:col('cpu_util'),color:'--orange',dash:[8,4]}],{min:0,max:100,unit:'%'});
+  drawChart($('c_pow'),[{data:col('gpu_w'),color:'--blue',fill:true},{data:col('cpu_w'),color:'--orange',dash:[8,4]}],{min:0,max:null,unit:''});
+  drawChart($('c_mem'),[{data:hist.map(s=>GB(s.vram_used)),color:'--violet',fill:true,dec:1},{data:hist.map(s=>GB(s.ram_used)),color:'--aqua',dash:[8,4],dec:1}],{min:0,max:last.mem?GB(last.mem.total)*1.02:null,unit:''});
+  drawChart($('c_temp'),[{data:col('t_gpu'),color:'--blue'},{data:col('t_cpu'),color:'--orange',dash:[8,4]},{data:col('t_nvme'),color:'--aqua',dash:[2,4]},{data:col('t_ram'),color:'--yellow',dash:[10,4,2,4]}],{min:null,max:100,unit:''});
+}
+
+function status(t){if(t.value>=t.hot)return['s-hot','hot'];if(t.value>=t.warn)return['s-warn','warm'];return['s-ok','ok']}
+function fmtAgo(ts){const d=Math.max(0,Date.now()/1000-ts);return d<60?Math.round(d)+'s ago':d<3600?Math.round(d/60)+'m ago':new Date(ts*1000).toTimeString().slice(0,5)}
+function expires(s){if(!s)return'';const d=(Date.parse(s)-Date.now())/1000;if(isNaN(d))return'';if(d>1e8)return'kept loaded';return d<=0?'unloading':d<60?'unloads in '+Math.round(d)+'s':'unloads in '+Math.round(d/60)+' min'}
+
+let last={};
+function render(s){
+  last=s;
+  $('host').textContent=s.host+' · up '+Math.round(s.uptime_s/60)+' min';
+  $('clock').textContent=new Date(s.t*1000).toTimeString().slice(0,8);
+  const o=s.ollama||{};
+  const paused=o.service==='inactive'||o.service==='failed';
+  $('ollama').className='pill '+(o.online?'ok':paused?'warnp':'bad');
+  $('ollama').textContent=o.online?'Ollama online':paused?'AI paused':'Ollama offline';
+  if(!busy){$('btnPause').textContent=paused?'Resume AI':'Pause AI';$('btnPause').dataset.action=paused?'start':'stop'}
+  $('btnFree').style.display=$('btnPause').style.display=s.controls===false?'none':'';
+  const p=s.proxy||{};
+  $('proxy').className='pill '+(p.enabled?'':'warnp');$('proxy').textContent=p.enabled?'proxy '+p.listen+' → '+p.upstream.replace('http://',''):'proxy off';
+  $('ollver').textContent=o.version?'Ollama '+o.version:'';
+
+  const g=(s.gpus||[])[0];
+  if(g){
+    $('gpuname').textContent=g.name+' load';
+    $('k_gpu').textContent=fx(g.util)+'%';$('b_gpu').style.width=(g.util||0)+'%';
+    $('k_vram').textContent=fx(GB(g.vram_used),1);$('k_vramt').textContent=' / '+fx(GB(g.vram_total),0)+' GB';
+    $('b_vram').style.width=(g.vram_total?100*g.vram_used/g.vram_total:0)+'%';
+    $('b_vram').style.background=g.vram_used/g.vram_total>0.95?C('--hot'):C('--violet');
+    $('k_gpw').textContent=fx(g.power_w);$('k_gpl').textContent=' / '+fx(g.power_limit_w)+' W';
+    $('k_gpusub').textContent=[g.temp!=null?g.temp+' °C':null,g.fan!=null?'fan '+g.fan+'%':null,g.sm_mhz?g.sm_mhz+' MHz':null,g.pcie_gen?'PCIe '+g.pcie_gen+' x'+g.pcie_width:null].filter(Boolean).join(' · ');
+  }else{$('k_gpu').textContent='no GPU data'}
+  const pw=s.power||{};
+  $('k_tot').textContent=fx(pw.total_w);$('k_cpw').textContent=pw.cpu_w==null?'n/a':fx(pw.cpu_w);
+  const c=s.cpu||{};
+  $('cpulbl').textContent='CPU ('+(c.threads||'?')+' threads)';
+  $('k_cpu').textContent=fx(c.util)+'%';
+  $('k_cpusub').textContent=(c.freq_mhz?'avg '+c.freq_mhz+' MHz · ':'')+'load '+(c.load_avg||[]).join(' ');
+  $('freq').textContent=c.freq_max_mhz?'max '+c.freq_max_mhz+' MHz':'';
+  const m=s.mem||{};
+  $('k_ram').textContent=fx(GB(m.used),1);$('k_ramt').textContent=' / '+fx(GB(m.total),0)+' GB';
+  $('k_swap').textContent='swap '+fx(GB(m.swap_used),1)+' / '+fx(GB(m.swap_total),0)+' GB';
+  $('k_swap').style.color=m.swap_used>2*1073741824?'#ffcc55':'';
+
+  const act=s.active||[],reqs=s.requests||[],lastChat=reqs.find(r=>r.kind==='chat'&&r.decode_tps);
+  const live=act.find(a=>a.tps);
+  if(live){$('k_tg').textContent=fx(live.tps,1);$('k_tgsub').innerHTML='<span class="spin"></span>live · '+esc(live.model||'')}
+  else if(lastChat){$('k_tg').textContent=fx(lastChat.decode_tps,1);$('k_tgsub').textContent='last · '+(lastChat.model||'')+' · '+fmtAgo(lastChat.t)}
+  const lastPP=reqs.find(r=>r.prefill_tps);
+  if(lastPP){$('k_pp').textContent=fx(lastPP.prefill_tps);$('k_ppsub').textContent='TTFT '+fx(lastPP.ttft,2)+' s · '+(lastPP.prompt_tokens||'?')+' tok in'}
+
+  $('temps').innerHTML=(s.temps||[]).map(t=>{const[cls,txt]=status(t);
+    return `<div class="temp"><div class="lbl muted" style="font-size:.82em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.label)}</div>
+    <div class="val" style="font-weight:500">${fx(t.value)}<small class="muted" style="font-size:.5em"> °C</small></div>
+    <div class="st"><span class="${cls}">● ${txt}</span><span class="dim">max ${fx(t.max)}</span></div></div>`}).join('');
+
+  const pc=c.per_core||[];
+  const th=$('threads');if(th.children.length!==pc.length){th.innerHTML=pc.map(()=>'<div><i></i></div>').join('');th.style.gridTemplateColumns=`repeat(${pc.length||24},minmax(0,1fr))`}
+  pc.forEach((v,i)=>{th.children[i].firstChild.style.height=v+'%'});
+
+  const mhtml=(o.models||[]).length?o.models.map(md=>{
+    const where=md.gpu_pct==null?'':md.gpu_pct>=100?'100% GPU':md.gpu_pct<=0?'100% CPU':md.gpu_pct+'% GPU / '+(100-md.gpu_pct)+'% CPU';
+    return `<div class="row"><span>${esc(md.name)} <span class="dim">${esc(md.params||'')} ${esc(md.quant||'')}</span></span>
+      <span class="muted">${fx(GB(md.size),1)} GB · ${where}${md.ctx?' · ctx '+Math.round(md.ctx/1024)+'k':''} · ${expires(md.expires_at)}${s.controls===false?'':`<button class="sm" data-unload="${esc(md.name)}">Unload</button>`}</span></div>`}).join('')
+    :`<div class="empty">${paused?'AI paused: the Ollama service is stopped':'No model loaded, VRAM is free for other apps'}</div>`;
+  if(mhtml!==modelsHtml){$('models').innerHTML=mhtml;modelsHtml=mhtml}
+  renderVram(g);
+
+  $('activeCount').textContent=act.length?act.length+' running':'';
+  $('active').innerHTML=act.length?act.map(a=>`<div class="models"><div class="row"><span><span class="spin"></span>${esc(a.client)} → ${esc(a.model||'?')}</span>
+    <span class="muted">${a.phase} · ${fx(a.elapsed,1)} s · ${a.tokens} tok${a.tps?' · '+fx(a.tps,1)+' tok/s':''}${a.ctx_limit?' · window '+kfmt(a.ctx_limit):''}${a.truncated?' · <span class="c-bad">context overflow</span>':''}</span></div></div>`).join('')
+    :'<div class="empty">Idle</div>';
+
+  const tr=s.trunc_15m||0;
+  $('trunc').style.display=tr?'':'none';$('trunc').textContent=tr+' context overflow'+(tr>1?'s':'')+' (15 min)';
+
+  const cv=s.convs||[];
+  const chtml=cv.length?cv.map(c=>{const lv=ctxLevel(c.ctx_pct,c.truncated);
+    const used=c.ctx_used!=null?kfmt(c.ctx_used)+(c.ctx_limit?' / '+kfmt(c.ctx_limit):'')+' tokens':'no token data';
+    return `<div class="crow" title="${esc(c.snippet)}"><div class="ctop"><span class="nm">“${esc(c.snippet)}”</span>
+      <span class="meta">${esc(c.client)} · ${esc(c.model||'')} · ${c.turns} turn${c.turns>1?'s':''} · ${fmtAgo(c.last_t)}</span></div>
+      <div class="cbar"><i style="width:${Math.min(100,c.ctx_pct||0)}%;background:${lv[2]}"></i></div>
+      <div class="cbot"><span>${used}${c.peak_pct>(c.ctx_pct||0)+1?' · peak '+fx(c.peak_pct)+'%':''}</span>
+      <span class="${lv[0]}">${c.ctx_pct!=null?fx(c.ctx_pct)+'% · ':''}${lv[1]}</span></div></div>`}).join('')
+    :'<div class="empty">No conversations yet. Chats from Open WebUI, Home Assistant and the CLI appear here.</div>';
+  if(chtml!==convHtml){convHtml=chtml;$('convs').innerHTML=chtml}
+
+  $('reqs').innerHTML=reqs.slice(0,6).map(r=>{const lv=ctxLevel(r.ctx_pct,r.truncated);
+    const ctx=r.kind==='embed'?'<span class="dim">-</span>':r.truncated?'<span class="c-bad">overflow</span>':r.ctx_pct!=null?`<span class="${lv[0]}">${fx(r.ctx_pct)}%</span> <span class="dim">${kfmt(r.ctx_limit)}</span>`:'-';
+    return `<tr title="${esc(r.error||'')}">
+    <td>${new Date(r.t*1000).toTimeString().slice(0,8)}</td><td>${esc(r.client)}</td>
+    <td>${esc(r.model||'?')}${r.kind==='embed'?' <span class="dim">embed</span>':''}${r.status>=400?' <span style="color:#ff7a7a">'+r.status+'</span>':''}</td>
+    <td class="r">${r.prompt_tokens??'-'}</td><td class="r">${r.gen_tokens??'-'}</td>
+    <td class="r">${r.decode_tps!=null?fx(r.decode_tps,1)+(r.approx?'*':''):(r.prefill_tps!=null?fx(r.prefill_tps)+' in':'-')}</td>
+    <td class="r">${r.ttft!=null?fx(r.ttft,2)+'s':'-'}</td><td class="r">${ctx}</td></tr>`}).join('')||'<tr><td colspan="8" class="empty">No requests yet</td></tr>';
+
+  if(s.sample){hist.push(s.sample);while(hist.length>HIST)hist.shift()}
+  redraw();
+}
+
+const CAT={ai:['AI','--violet'],game:['Game','--orange'],browser:['Browser','--blue'],desktop:['Desktop','--t3'],
+  app:['App','--aqua'],driver:['Driver / other','--yellow']};
+const size=b=>b>=1073741824?fx(b/1073741824,1)+' GB':fx(b/1048576)+' MB';
+let vramHtml='';
+function renderVram(g){
+  if(!g||!g.vram_total){$('vlist').innerHTML='<div class="empty">No GPU data</div>';return}
+  const total=g.vram_total,used=g.vram_used;
+  let items=(g.procs||[]).filter(p=>p.mem>0).map(p=>({...p}));
+  const listed=items.reduce((a,p)=>a+p.mem,0),rest=used-listed;
+  if(rest>64*1048576)items.push({label:'Driver and unlisted',cat:'driver',mem:rest,count:0,names:[]});
+  items.sort((a,b)=>b.mem-a.mem);
+  const MAXROWS=7;
+  if(items.length>MAXROWS){const tail=items.splice(MAXROWS-1);
+    items.push({label:tail.length+' more apps',cat:'app',mem:tail.reduce((a,p)=>a+p.mem,0),count:tail.reduce((a,p)=>a+(p.count||0),0),names:tail.map(t=>t.label)})}
+  const bar=items.map(p=>`<i title="${esc(p.label)}: ${size(p.mem)}" style="width:${(100*p.mem/total).toFixed(2)}%;background:${C(CAT[p.cat]?CAT[p.cat][1]:'--aqua')}"></i>`).join('');
+  const rows=items.map(p=>{const c=CAT[p.cat]||CAT.app;
+    const sub=p.count>1?` <span class="dim">· ${p.count} processes</span>`:'';
+    return `<div class="vrow" title="${esc((p.names||[]).join(', '))}"><span class="sw" style="background:${C(c[1])}"></span>
+      <span class="nm">${esc(p.label)}${sub}</span><span class="cat">${c[0]}</span>
+      <span class="num">${size(p.mem)}</span><span class="pc">${fx(100*p.mem/total)}%</span></div>`}).join('')
+    +`<div class="vrow"><span class="sw" style="background:var(--line);outline:1px solid #3a3b40"></span><span class="nm muted">Free</span><span class="cat"></span>
+      <span class="num">${size(Math.max(0,total-used))}</span><span class="pc">${fx(100*Math.max(0,total-used)/total)}%</span></div>`;
+  $('vsum').textContent=size(used)+' used of '+size(total);
+  const html=bar+'|'+rows;
+  if(html!==vramHtml){vramHtml=html;$('vbar').innerHTML=bar;$('vlist').innerHTML=rows}
+}
+const kfmt=n=>n==null?'-':n>=1024?(n/1024).toFixed(n%1024===0||n>=10240?0:1)+'k':String(n);
+function ctxLevel(pct,trunc){
+  if(trunc)return['c-bad','truncated'+(trunc>1?' '+trunc+'×':''),C('--hot')];
+  if(pct==null)return['muted','',C('--t3')];
+  if(pct>=90)return['c-high','near the limit','#f18a59'];
+  if(pct>=75)return['c-mid','filling up',C('--warn')];
+  return['c-ok','ok',C('--ok')]}
+let convHtml='';
+let modelsHtml='',busy=false,toastTimer=null;
+function toast(msg,keep){const t=$('toast');t.textContent=msg;t.style.display='block';clearTimeout(toastTimer);if(!keep)toastTimer=setTimeout(()=>t.style.display='none',6000)}
+const freed=j=>j.vram_before!=null&&j.vram_after!=null?' · VRAM '+fx(GB(j.vram_before),1)+' → '+fx(GB(j.vram_after),1)+' GB':'';
+async function post(url,body){
+  const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-AIMON':'1'},body:JSON.stringify(body||{})});
+  let j={};try{j=await r.json()}catch(e){j={ok:false,error:'HTTP '+r.status}}
+  if(!r.ok&&j.ok===undefined)j.ok=false;return j}
+async function run(btn,label,fn){if(busy)return;busy=true;btn&&(btn.disabled=true);toast(label+'...',true);
+  try{toast(await fn())}catch(e){toast('Failed: '+e)}finally{busy=false;btn&&(btn.disabled=false)}}
+$('btnFree').onclick=e=>run(e.target,'Unloading all models',async()=>{const j=await post('/api/unload');
+  const n=Object.keys(j.unloaded||{}).length;
+  return j.error?'Failed: '+j.error:n?(j.ok?'Unloaded '+n+' model'+(n>1?'s':''):'Some models did not unload')+freed(j):'No models were loaded'+freed(j)});
+$('btnPause').onclick=e=>{const a=e.target.dataset.action||'stop';
+  if(a==='stop'&&!confirm('Stop the Ollama service?\n\nOpen WebUI and Home Assistant will get errors until you press Resume AI.'))return;
+  run(e.target,a==='stop'?'Stopping Ollama':'Starting Ollama',async()=>{const j=await post('/api/ollama/'+a);
+    return j.ok?(a==='stop'?'AI paused, Ollama stopped':'AI resumed, Ollama started')+freed(j):'Failed: '+(j.error||'unknown error')})};
+$('models').addEventListener('click',e=>{const b=e.target.closest('[data-unload]');if(!b)return;const m=b.dataset.unload;
+  run(b,'Unloading '+m,async()=>{const j=await post('/api/unload',{model:m});return j.ok?'Unloaded '+m+freed(j):'Failed: '+(j.error||'could not unload '+m)})});
+
+async function boot(){
+  try{const h=await (await fetch('/api/history')).json();hist.splice(0,hist.length,...h.slice(-HIST))}catch(e){}
+  try{const s=await (await fetch('/api/state')).json();if(s&&s.t){const smp=s.sample;s.sample=null;render(s);s.sample=smp}}catch(e){}
+  const es=new EventSource('/events');
+  es.onmessage=e=>{$('banner').style.display='none';try{render(JSON.parse(e.data))}catch(err){console.error(err)}};
+  es.onerror=()=>{$('banner').style.display='block'};
+}
+window.addEventListener('resize',redraw);
+boot();
+</script>
+</body>
+</html>
